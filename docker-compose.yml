@@ -14,9 +14,11 @@ services:
       - .env
     environment:
       - ANTIGRAVITY_PORT=4789
+      - ANTIGRAVITY_UI=react
       - ANTIGRAVITY_API_SERVER_PORT=4311
       - ANTIGRAVITY_API_SERVER_AUTOSTART=1
-      - CHAT_ID=8579815527
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
     
     # Persistence
     volumes:

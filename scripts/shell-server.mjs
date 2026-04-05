@@ -4,7 +4,7 @@ import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import net from 'node:net'
 import { readFile, readdir, mkdir, writeFile, rm, rename } from 'node:fs/promises'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, statSync, createWriteStream } from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { createHash, createSign, randomBytes } from 'node:crypto'
 import path from 'node:path'
@@ -27,6 +27,20 @@ const apiServerAutostart = String(process.env.ANTIGRAVITY_API_SERVER_AUTOSTART |
 
 let apiServerChild = null
 let apiServerStartPromise = null
+
+// Self-log: tee console output to /tmp/antigravity-shell.log
+// Skipped in --background mode (shell-app.sh sets ANTIGRAVITY_NO_SELFLOG=1 there)
+if (!process.env.ANTIGRAVITY_NO_SELFLOG) {
+  const _logPath = '/tmp/antigravity-shell.log'
+  const _isDir = existsSync(_logPath) && statSync(_logPath).isDirectory()
+  if (!_isDir) {
+    const _logFile = createWriteStream(_logPath, { flags: 'a' })
+    const _l = console.log.bind(console)
+    const _e = console.error.bind(console)
+    console.log = (...a) => { _l(...a); _logFile.write(a.join(' ') + '\n') }
+    console.error = (...a) => { _e(...a); _logFile.write('[ERR] ' + a.join(' ') + '\n') }
+  }
+}
 
 function normalizeAuthMode(value) {
   const mode = String(value || '').toLowerCase().trim()
@@ -307,15 +321,21 @@ async function listTree(rootPath, maxDepth = 3, maxEntries = 400) {
 }
 
 function tailFile(filePath, lines = 120) {
-  if (!existsSync(filePath)) return ''
+  if (!existsSync(filePath)) return Promise.resolve('')
+
+  let stats
   try {
-    const raw = statSync(filePath).size > 2_000_000
-      ? readFile(filePath, 'utf8').then(text => text.slice(-500_000))
-      : readFile(filePath, 'utf8')
-    return raw.then(text => text.split(/\r?\n/).slice(-lines).join('\n'))
+    stats = statSync(filePath)
   } catch {
     return Promise.resolve('')
   }
+
+  if (!stats.isFile()) return Promise.resolve('')
+
+  return readFile(filePath, 'utf8')
+    .then(text => (stats.size > 2_000_000 ? text.slice(-500_000) : text))
+    .then(text => text.split(/\r?\n/).slice(-lines).join('\n'))
+    .catch(() => '')
 }
 
 function readJsonBody(request) {
@@ -816,6 +836,26 @@ function pickAgent(message) {
   return { agent: 'planner', reason: 'Default strategic routing', cleanedMessage: message }
 }
 
+function isPlannerReadOnly() {
+  const value = String(process.env.ANTIGRAVITY_PLANNER_READ_ONLY || '1').trim().toLowerCase()
+  return !['0', 'false', 'no', 'off'].includes(value)
+}
+
+function looksPotentiallyMutatingPrompt(message) {
+  const text = String(message || '').toLowerCase()
+  const hasPlanningCue = /(\bplan\b|\broadmap\b|\bstrategy\b|\bsteps\b|\bapproach\b|\boutline\b|\bdesign\b|\barchitecture\b|\breview\b|how to)/.test(text)
+  const hasMutationCue = /(apply\s+patch|\bpatch\b|\bedit\b|\bmodify\b|\bupdate\b|\bchange\b|\bcreate\b|\bdelete\b|\brename\b|\bcommit\b|\bpush\b|\bdeploy\b|\binstall\b|\bexecute\b|\bimplement\b|\bfix\b|run\s+(?:a\s+)?(?:command|script|task)|write\s+to\s+file|make\s+changes?)/.test(text)
+
+  if (!hasMutationCue) return false
+
+  // Allow high-level planning prompts unless they reference concrete file/code operations.
+  if (hasPlanningCue && !/(\bfile\b|\bcode\b|\brepository\b|\brepo\b|\bcommand\b|\bscript\b|\btask\b|\bpatch\b|\bdiff\b|\bcommit\b|\bpush\b)/.test(text)) {
+    return false
+  }
+
+  return true
+}
+
 function agentSystemPrompt(agent) {
   const prompts = {
     planner: 'You are planner: create concrete implementation plans with risks and phased steps.',
@@ -967,9 +1007,12 @@ function runClaudeRouted(message) {
 }
 
 function streamAiderChat(response, route, message) {
+  const localLlmBase = String(process.env.LOCAL_LLM_BASE_URL || '').trim()
+  const localLlmV1 = localLlmBase ? `${localLlmBase.replace(/\/$/, '')}/v1` : ''
+  const openAiBase = String(process.env.AIDER_OPENAI_API_BASE || localLlmV1 || 'http://127.0.0.1:4002/v1')
   const env = {
     ...process.env,
-    OPENAI_API_BASE: 'http://127.0.0.1:4002/v1',
+    OPENAI_API_BASE: openAiBase,
     OPENAI_API_KEY: 'ollama-local',
     PYTHONUNBUFFERED: '1',
   }
@@ -1325,8 +1368,19 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/profile') {
-      const raw = await readFile(path.join(projectRoot, 'profile', 'antigravity-profile.json'), 'utf8')
-      sendText(response, 200, raw, 'application/json; charset=utf-8')
+      const profilePath = path.join(projectRoot, 'profile', 'antigravity-profile.json')
+      try {
+        const raw = await readFile(profilePath, 'utf8')
+        sendText(response, 200, raw, 'application/json; charset=utf-8')
+      } catch {
+        // Keep the UI usable even when profile file is unavailable in runtime image.
+        sendJson(response, 200, {
+          name: 'Antigravity',
+          workspace: '/app/antigravity.code-workspace',
+          extensions: [],
+          launchPresets: [],
+        })
+      }
       return
     }
 
@@ -1415,6 +1469,17 @@ const server = createServer(async (request, response) => {
         return
       }
 
+      const route = pickAgent(message)
+      if (route.agent === 'planner' && isPlannerReadOnly() && looksPotentiallyMutatingPrompt(route.cleanedMessage || message)) {
+        sendJson(response, 400, {
+          ok: false,
+          error: 'Planner is in read-only mode. Use /agent aider for file-changing tasks.',
+          agent: 'planner',
+          reason: 'Planner read-only guardrail',
+        })
+        return
+      }
+
       const result = await runClaudeRouted(message)
       sendJson(response, result.ok ? 200 : 500, result)
       return
@@ -1435,6 +1500,26 @@ const server = createServer(async (request, response) => {
       }
 
       const route = pickAgent(message)
+      const plannerReadOnly = isPlannerReadOnly()
+
+      if (route.agent === 'planner' && plannerReadOnly && looksPotentiallyMutatingPrompt(route.cleanedMessage || message)) {
+        streamHeaders(response)
+        writeNdjson(response, { type: 'meta', agent: 'planner', reason: 'Planner read-only guardrail' })
+        writeNdjson(response, {
+          type: 'status',
+          stage: 'blocked',
+          agent: 'planner',
+          backend: 'guardrail',
+          message: 'Planner is in read-only mode. Use /agent aider for file-changing tasks.',
+        })
+        writeNdjson(response, {
+          type: 'chunk',
+          content: 'Guardrail: planner is read-only and cannot run mutating workflows. For edits, use /agent aider <task> or disable ANTIGRAVITY_PLANNER_READ_ONLY.\n',
+        })
+        writeNdjson(response, { type: 'done', code: 0, backend: 'guardrail' })
+        response.end()
+        return
+      }
 
       if (route.agent === 'system-commander' && route.action === 'MODE_CHANGE') {
         try {
@@ -1459,7 +1544,7 @@ const server = createServer(async (request, response) => {
         }
       }
 
-      const useAider = (route.agent === 'aider' || route.agent === 'planner') || process.env.ANTIGRAVITY_USE_AIDER_FOR_PLANNER === 'true'
+      const useAider = route.agent === 'aider' || (route.agent === 'planner' && !plannerReadOnly && process.env.ANTIGRAVITY_USE_AIDER_FOR_PLANNER === 'true')
       
       if (useAider) {
         streamAiderChat(response, route, route.cleanedMessage || message)

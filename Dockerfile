@@ -1,13 +1,18 @@
 # 🌌 Antigravity Multi-Stage Dockerfile
 
 # --- Stage 1: Rust Builder (ClawCode Binary) ---
-FROM rust:latest as rust-builder
+# Pinned to 1-bookworm: prevents Rust 2.x drift while staying on latest 1.x stable
+# Pinned to immutable digest for reproducible builds
+FROM rust:1-bookworm@sha256:fdb91abf3cb33f1ebc84a76461d2472fd8cf606df69c181050fa7474bade2895 AS rust-builder
 WORKDIR /build/claw
 COPY claw-code-main/rust/ .
-RUN cargo build --release
+# Install musl toolchain and build a fully static binary (no GLIBC dependency)
+RUN apt-get update -qq && apt-get install -y --no-install-recommends musl-tools \
+    && rustup target add x86_64-unknown-linux-musl \
+    && cargo build --release --target x86_64-unknown-linux-musl
 
 # --- Stage 2: Frontend Builder (React Dashboard) ---
-FROM node:22-slim as frontend-builder
+FROM node:22-slim AS frontend-builder
 WORKDIR /build
 ENV CI=true
 RUN npm install -g pnpm && pnpm config set confirmModulesPurge false
@@ -19,7 +24,7 @@ WORKDIR /build/Replit-Clone/artifacts/replit-clone
 RUN pnpm run build
 
 # --- Stage 3: Backend Builder (API Server) ---
-FROM node:22-slim as backend-builder
+FROM node:22-slim AS backend-builder
 WORKDIR /build
 ENV CI=true
 RUN npm install -g pnpm && pnpm config set confirmModulesPurge false
@@ -38,6 +43,7 @@ WORKDIR /app
 
 # Install system dependencies (git for agents, netcat for health checks, python for aider)
 RUN apt-get update && apt-get install -y \
+    curl \
     git \
     procps \
     python3 \
@@ -52,7 +58,7 @@ RUN pip3 install aider-chat --break-system-packages
 ENV PATH="/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:${PATH}"
 
 # Copy Rust Binary
-COPY --from=rust-builder /build/claw/target/release/claw /usr/local/bin/claw
+COPY --from=rust-builder /build/claw/target/x86_64-unknown-linux-musl/release/claw /usr/local/bin/claw
 
 # Copy Frontend Assets (served by shell-server)
 COPY --from=frontend-builder /build/Replit-Clone/artifacts/replit-clone/dist /app/Replit-Clone/artifacts/replit-clone/dist
@@ -62,8 +68,10 @@ COPY --from=backend-builder /build/Replit-Clone/artifacts/api-server/dist /app/R
 COPY Replit-Clone/artifacts/api-server/package.json /app/Replit-Clone/artifacts/api-server/package.json
 
 # Copy Launcher Scripts
-COPY scripts/shell-server.mjs /app/scripts/shell-server.mjs
-COPY scripts/shell-app.sh /app/scripts/shell-app.sh
+COPY scripts/ /app/scripts/
+COPY shell/ /app/shell/
+COPY profile/ /app/profile/
+COPY src/calculator/ /app/src/calculator/
 
 # Set up Workspace Volume
 RUN mkdir -p /app/ProjectsFolder

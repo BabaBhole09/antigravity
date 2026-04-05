@@ -84,7 +84,7 @@ stop_existing_listener() {
 
 if [[ $BACKGROUND -eq 1 ]]; then
   stop_existing_listener
-  ANTIGRAVITY_PORT="$PORT" ANTIGRAVITY_SAFE_MODE="$SAFE_MODE" "${SERVER_CMD[@]}" >/tmp/antigravity-shell.log 2>&1 &
+  ANTIGRAVITY_PORT="$PORT" ANTIGRAVITY_SAFE_MODE="$SAFE_MODE" ANTIGRAVITY_NO_SELFLOG=1 "${SERVER_CMD[@]}" >/tmp/antigravity-shell.log 2>&1 &
   bg_pid=$!
   echo "$bg_pid" > "$PROJECT_ROOT/.antigravity-shell.pid"
   sleep 1
