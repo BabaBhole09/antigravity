@@ -1,0 +1,93 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.associations": {
+      "CLAUDE.md": "markdown"
+    },
+    "window.title": "Antigravity - ${activeEditorShort}${separator}${rootName}",
+    "terminal.integrated.cwd": "${workspaceFolder}",
+    "terminal.integrated.defaultProfile.linux": "bash"
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Antigravity: Startup Dashboard",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/startup-dashboard.sh"
+        ],
+        "isBackground": true
+      },
+      {
+        "label": "Antigravity: Validate Workspace",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/validate.sh"
+        ],
+        "group": "test"
+      },
+      {
+        "label": "Antigravity: Backend Report",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/report.sh"
+        ],
+        "group": "test"
+      },
+      {
+        "label": "Antigravity: Shell App",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/shell-app.sh",
+          "--open"
+        ],
+        "isBackground": true
+      },
+      {
+        "label": "Antigravity: Bootstrap Profile",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/profile-bootstrap.sh",
+          "--apply"
+        ]
+      },
+      {
+        "label": "Antigravity: Claude Code",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/claude.sh"
+        ],
+        "isBackground": true
+      },
+      {
+        "label": "Antigravity: Eigent",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/eigent.sh"
+        ],
+        "isBackground": true
+      },
+      {
+        "label": "Antigravity: Smoke Test",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "${workspaceFolder}/scripts/smoke.sh"
+        ],
+        "group": "test"
+      }
+    ]
+  }
+}

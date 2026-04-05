@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Antigravity Calc</title>
+    <style>
+      :root {
+        --bg: #0f1117;
+        --surface: #1a1d27;
+        --card: #22263a;
+        --teal: #00e5cc;
+        --teal-dim: #00a896;
+        --text: #e8eaf0;
+        --muted: #7a7f99;
+        --err: #ff4f6a;
+        --num: #c7cde8;
+        --op: var(--teal);
+        --eq: #111;
+        --radius: 10px;
+        --gap: 8px;
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      body {
+        background: var(--bg);
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        color: var(--text);
+      }
+
+      .calc {
+        background: var(--surface);
+        border: 1px solid #2d3147;
+        border-radius: 18px;
+        padding: 20px;
+        width: 340px;
+        box-shadow: 0 24px 60px rgba(0,0,0,.7);
+      }
+
+      .eyebrow {
+        font-size: 10px;
+        letter-spacing: .14em;
+        text-transform: uppercase;
+        color: var(--teal);
+        margin-bottom: 4px;
+      }
+
+      .display {
+        background: var(--card);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+        margin-bottom: 14px;
+        min-height: 80px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: flex-end;
+        overflow: hidden;
+      }
+
+      #expr {
+        font-size: 12px;
+        color: var(--muted);
+        min-height: 16px;
+        word-break: break-all;
+        text-align: right;
+      }
+
+      #result {
+        font-size: 32px;
+        font-weight: 300;
+        letter-spacing: -.02em;
+        word-break: break-all;
+        text-align: right;
+        color: var(--text);
+        transition: color .12s;
+      }
+
+      #result.error { color: var(--err); }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: var(--gap);
+      }
+
+      button {
+        appearance: none;
+        border: none;
+        cursor: pointer;
+        border-radius: var(--radius);
+        font-size: 16px;
+        font-weight: 500;
+        padding: 0;
+        height: 56px;
+        transition: filter .1s, transform .05s;
+        outline: none;
+      }
+
+      button:active { transform: scale(.93); }
+      button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+      .btn-num    { background: var(--card); color: var(--num); }
+      .btn-op     { background: #1e3038;      color: var(--op);  }
+      .btn-fn     { background: #1a2030;      color: #a0b4cc;    }
+      .btn-clear  { background: #2a1a2a;      color: #ff7db0;    }
+      .btn-eq     { background: var(--teal);  color: var(--eq); font-weight: 700; }
+      .btn-zero   { grid-column: span 2; }
+      .btn-wide   { grid-column: span 2; }
+
+      button:hover { filter: brightness(1.2); }
+    </style>
+  </head>
+  <body>
+    <div class="calc" role="application" aria-label="Scientific Calculator">
+      <p class="eyebrow">Antigravity</p>
+      <div class="display">
+        <div id="expr" aria-live="off" aria-label="Expression"></div>
+        <div id="result" aria-live="polite" aria-label="Result">0</div>
+      </div>
+      <div class="grid" id="keypad"></div>
+    </div>
+    <script src="/calculator/app.js" type="module"></script>
+  </body>
+</html>

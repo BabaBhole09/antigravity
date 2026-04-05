@@ -1,0 +1,22 @@
+# IDE Settings
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+
+# Hybris generated folders
+bin/generated/
+temp/
+log/
+*/classes/
+*/web/webroot/WEB-INF/classes/
+
+# Version Control
+.svn/
+.git/
+
+# Compiled files
+*.class
+*.jar
+*.war

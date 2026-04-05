@@ -1,0 +1,47 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Antigravity: Shell App",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/shell-app.sh --open",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Antigravity: Startup Dashboard",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/startup-dashboard.sh",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Antigravity: Backend Report",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/report.sh",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Antigravity: Open VS Code Profile",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/open-vscode.sh --new-window",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Antigravity: Open Calculator Project",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/calculator.sh --open --vscode",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Antigravity: Coordination Audit",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/coordination-audit.sh",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

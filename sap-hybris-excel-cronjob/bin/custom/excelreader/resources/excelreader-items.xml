@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<items xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="items.xsd">
+    <itemtypes>
+        <itemtype code="ExcelReadCronJob" extends="CronJob" generate="true" autocreate="true">
+            <attributes>
+                <attribute qualifier="media" type="Media">
+                    <persistence type="property"/>
+                    <modifiers optional="false"/>
+                    <description>The uploaded Excel file to be processed.</description>
+                </attribute>
+            </attributes>
+        </itemtype>
+    </itemtypes>
+</items>

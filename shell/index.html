@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Antigravity Shell</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="workspace-shell">
+      <header class="toolbar">
+        <div class="toolbar-left">
+          <div class="toolbar-logo">A</div>
+          <div class="toolbar-project">
+            <div class="toolbar-breadcrumb">runner / antigravity</div>
+            <div class="toolbar-title">Antigravity Shell</div>
+          </div>
+          <div class="toolbar-branch">main</div>
+        </div>
+
+        <div class="toolbar-center">
+          <button data-action="dashboard" class="run-button">Run</button>
+          <button data-action="coordination-audit" class="ghost">Audit</button>
+          <button data-action="vscode" class="ghost">Open VS Code</button>
+          <button id="refresh-report" class="ghost">Refresh Report</button>
+        </div>
+
+        <div class="toolbar-right">
+          <select id="workspace-select" aria-label="Active workspace folder"></select>
+          <button id="refresh-workspaces" type="button" class="ghost">Refresh</button>
+          <input id="add-folder-input" type="text" placeholder="/path/to/new/project" aria-label="New project folder path">
+          <button id="add-folder-button" type="button" class="ghost">+ Add Folder</button>
+          <div id="active-workspace-label" class="toolbar-status">Active workspace: loading...</div>
+        </div>
+      </header>
+
+      <div class="workspace-frame">
+        <aside class="sidebar-icons" aria-label="Workspace tools" role="tablist">
+          <button type="button" class="sidebar-icon active" data-tab-group="side" data-tab-target="side-files" id="tab-side-files" role="tab" aria-controls="side-files" aria-selected="true" aria-label="Files" title="Files">F</button>
+          <button type="button" class="sidebar-icon" data-tab-group="side" data-tab-target="side-agents" id="tab-side-agents" role="tab" aria-controls="side-agents" aria-selected="false" aria-label="AI Lanes" title="AI Lanes">AI</button>
+          <button type="button" class="sidebar-icon" data-tab-group="side" data-tab-target="side-workflows" id="tab-side-workflows" role="tab" aria-controls="side-workflows" aria-selected="false" aria-label="Workflows" title="Workflows">WF</button>
+          <button type="button" class="sidebar-icon" data-tab-group="side" data-tab-target="side-backends" id="tab-side-backends" role="tab" aria-controls="side-backends" aria-selected="false" aria-label="LLM Backends" title="LLM Backends">LLM</button>
+          <button type="button" class="sidebar-icon" data-tab-group="side" data-tab-target="side-shell" id="tab-side-shell" role="tab" aria-controls="side-shell" aria-selected="false" aria-label="Shell Controls" title="Shell Controls">SH</button>
+        </aside>
+
+        <aside class="side-panel">
+          <section id="side-files" class="workspace-panel active" data-panel-group="side" role="tabpanel" aria-labelledby="tab-side-files">
+            <div class="panel-header compact">
+              <div>
+                <div class="panel-kicker">Project</div>
+                <h2>Files</h2>
+              </div>
+            </div>
+            <div class="panel-search">
+              <input id="explorer-path" type="text" value="." aria-label="Explorer path">
+              <button id="refresh-explorer" type="button" class="ghost">Refresh</button>
+            </div>
+            <pre id="explorer-output" class="panel-pre">Loading folder tree...</pre>
+          </section>
+
+          <section id="side-agents" class="workspace-panel" data-panel-group="side" hidden role="tabpanel" aria-labelledby="tab-side-agents">
+            <div class="panel-header compact">
+              <div>
+                <div class="panel-kicker">Routing</div>
+                <h2>AI Lanes</h2>
+              </div>
+            </div>
+            <div class="stack-list">
+              <button type="button" class="agent-card" data-chat-template="Plan a refactor for the current workspace and suggest milestones.">
+                <strong>Planning Lane</strong>
+                <span>Strategic decomposition and task planning.</span>
+              </button>
+              <button type="button" class="agent-card" data-chat-template="Design the system changes needed for this workspace.">
+                <strong>Design Lane</strong>
+                <span>System design and large-structure decisions.</span>
+              </button>
+              <button type="button" class="agent-card" data-chat-template="Review the current implementation for regressions and risk.">
+                <strong>Quality Lane</strong>
+                <span>Quality, regressions, and maintainability review.</span>
+              </button>
+              <button type="button" class="agent-card" data-chat-template="Audit the current implementation for vulnerabilities.">
+                <strong>Security Lane</strong>
+                <span>Security analysis, secrets, and boundary checks.</span>
+              </button>
+              <button type="button" class="agent-card" data-chat-template="Fix the current build or type errors with minimal changes.">
+                <strong>Build Lane</strong>
+                <span>Fast path for typecheck and compile failures.</span>
+              </button>
+              <button type="button" class="agent-card" data-chat-template="Verify the critical user flows in this shell.">
+                <strong>Validation Lane</strong>
+                <span>Browser-level flow validation.</span>
+              </button>
+            </div>
+          </section>
+
+          <section id="side-workflows" class="workspace-panel" data-panel-group="side" hidden role="tabpanel" aria-labelledby="tab-side-workflows">
+            <div class="panel-header compact">
+              <div>
+                <div class="panel-kicker">Orchestration</div>
+                <h2>Workflows</h2>
+              </div>
+            </div>
+            <div class="workflow-list">
+              <div class="workflow-card">
+                <strong>Single Router</strong>
+                <span>One chat surface dispatches to the most appropriate workflow automatically.</span>
+              </div>
+              <div class="workflow-card">
+                <strong>Live Thought Stream</strong>
+                <span>NDJSON output shows routed reasoning or fallback chunks as they arrive.</span>
+              </div>
+              <div class="workflow-card">
+                <strong>Command + Logs</strong>
+                <span>Safe command execution, shell output, proxy logs, and bot logs stay docked below.</span>
+              </div>
+              <div class="workflow-card">
+                <strong>Workspace Context</strong>
+                <span>Switch folders, add projects, upload assets, and keep the preview in sync.</span>
+              </div>
+            </div>
+          </section>
+
+          <section id="side-backends" class="workspace-panel" data-panel-group="side" hidden role="tabpanel" aria-labelledby="tab-side-backends">
+            <div class="panel-header compact">
+              <div>
+                <div class="panel-kicker">Fallback Mesh</div>
+                <h2>LLM Backends</h2>
+              </div>
+            </div>
+            <div class="stack-list static-list">
+              <div class="agent-card static">
+                <strong>Primary</strong>
+                <span>Cloud LLM via OpenAI-compatible gateway.</span>
+              </div>
+              <div class="agent-card static">
+                <strong>Fallback 1</strong>
+                <span>LAN LLM endpoint for local continuity when upstream is unavailable.</span>
+              </div>
+              <div class="agent-card static">
+                <strong>Fallback 2</strong>
+                <span>Local runtime path for shell workflows.</span>
+              </div>
+              <div class="agent-card static">
+                <strong>Runtime View</strong>
+                <span>Use Backend Report and Logs tabs for real-time health and switching visibility.</span>
+              </div>
+            </div>
+          </section>
+
+          <section id="side-shell" class="workspace-panel" data-panel-group="side" hidden role="tabpanel" aria-labelledby="tab-side-shell">
+            <div class="panel-header compact">
+              <div>
+                <div class="panel-kicker">Runbooks</div>
+                <h2>Shell Controls</h2>
+              </div>
+            </div>
+            <div class="stack-list">
+              <button type="button" class="agent-card" data-tab-group="dock" data-tab-target="dock-command">
+                <strong>Open Command Dock</strong>
+                <span>Switch directly to the command runner.</span>
+              </button>
+              <button type="button" class="agent-card" data-tab-group="dock" data-tab-target="dock-logs">
+                <strong>Inspect Logs</strong>
+                <span>View shell, proxy, and Telegram output streams.</span>
+              </button>
+              <button type="button" class="agent-card" data-tab-group="right" data-tab-target="right-webview">
+                <strong>Open Webview</strong>
+                <span>Jump to the live preview without leaving the shell.</span>
+              </button>
+            </div>
+          </section>
+        </aside>
+
+        <section class="main-stage">
+          <nav class="tab-strip" aria-label="Main workspace tabs" role="tablist">
+            <button type="button" class="tab-button active" data-tab-group="main" data-tab-target="main-launchpad" id="tab-main-launchpad" role="tab" aria-controls="main-launchpad" aria-selected="true">Launchpad</button>
+            <button type="button" class="tab-button" data-tab-group="main" data-tab-target="main-report" id="tab-main-report" role="tab" aria-controls="main-report" aria-selected="false">Backend Report</button>
+            <button type="button" class="tab-button" data-tab-group="main" data-tab-target="main-audit" id="tab-main-audit" role="tab" aria-controls="main-audit" aria-selected="false">Coordination</button>
+            <button type="button" class="tab-button" data-tab-group="main" data-tab-target="main-profile" id="tab-main-profile" role="tab" aria-controls="main-profile" aria-selected="false">Profile</button>
+          </nav>
+
+          <div class="main-panels">
+            <section id="main-launchpad" class="workspace-panel active" data-panel-group="main" role="tabpanel" aria-labelledby="tab-main-launchpad">
+              <div class="panel-header">
+                <div>
+                  <div class="panel-kicker">Workspace OS</div>
+                  <h2>Workflow Launchpad</h2>
+                </div>
+                <div class="status-chip success">Router Online</div>
+              </div>
+              <div class="launch-grid">
+                <div class="launch-card accent-aqua">
+                  <h3>AI Router</h3>
+                  <p>Prompt once, dispatch to the right specialist, stream thoughts, stop instantly.</p>
+                  <button type="button" class="ghost quick-fill" data-chat-template="Review this repository for high-severity bugs and missing tests">Try Review Flow</button>
+                </div>
+                <div class="launch-card accent-amber">
+                  <h3>Fallback Orchestration</h3>
+                  <p>Primary cloud path, LAN fallback, local continuity, and proxy visibility.</p>
+                  <button type="button" class="ghost" data-tab-group="main" data-tab-target="main-report">Open Backend Report</button>
+                </div>
+                <div class="launch-card accent-blue">
+                  <h3>Workspace Control</h3>
+                  <p>Switch projects, upload context files, preview locally, and command the shell.</p>
+                  <button type="button" class="ghost" data-tab-group="right" data-tab-target="right-webview">Open Webview</button>
+                </div>
+                <div class="launch-card accent-rose">
+                  <h3>Diagnostics</h3>
+                  <p>Run audit, inspect logs, and trace the orchestration path end-to-end.</p>
+                  <button type="button" class="ghost" data-tab-group="dock" data-tab-target="dock-logs">Inspect Logs</button>
+                </div>
+              </div>
+              <div class="action-grid">
+                <button data-action="dashboard">Start Startup Dashboard</button>
+                <button data-action="calculator" class="secondary">Open Calculator Project</button>
+                <button data-action="profile-bootstrap" class="ghost">Bootstrap Profile</button>
+                <button data-action="vscode" class="ghost">Open VS Code Profile</button>
+              </div>
+            </section>
+
+            <section id="main-report" class="workspace-panel" data-panel-group="main" hidden role="tabpanel" aria-labelledby="tab-main-report">
+              <div class="panel-header compact">
+                <div>
+                  <div class="panel-kicker">Infra</div>
+                  <h2>Backend Report</h2>
+                </div>
+              </div>
+              <pre id="report-output" class="panel-pre">Loading report...</pre>
+            </section>
+
+            <section id="main-audit" class="workspace-panel" data-panel-group="main" hidden role="tabpanel" aria-labelledby="tab-main-audit">
+              <div class="panel-header compact">
+                <div>
+                  <div class="panel-kicker">Health</div>
+                  <h2>Coordination Audit</h2>
+                </div>
+              </div>
+              <pre id="audit-output" class="panel-pre">Loading coordination audit...</pre>
+            </section>
+
+            <section id="main-profile" class="workspace-panel" data-panel-group="main" hidden role="tabpanel" aria-labelledby="tab-main-profile">
+              <div class="panel-header compact">
+                <div>
+                  <div class="panel-kicker">Identity</div>
+                  <h2>Profile</h2>
+                </div>
+              </div>
+              <div id="profile-output" class="profile-output">Loading profile manifest...</div>
+            </section>
+          </div>
+        </section>
+
+        <aside class="right-pane">
+          <nav class="tab-strip pane-tabs" aria-label="Right pane tabs" role="tablist">
+            <button type="button" class="tab-button active" data-tab-group="right" data-tab-target="right-assistant" id="tab-right-assistant" role="tab" aria-controls="right-assistant" aria-selected="true">Assistant</button>
+            <button type="button" class="tab-button" data-tab-group="right" data-tab-target="right-webview" id="tab-right-webview" role="tab" aria-controls="right-webview" aria-selected="false">Webview</button>
+          </nav>
+
+          <div class="right-panels">
+            <section id="right-assistant" class="workspace-panel active" data-panel-group="right" role="tabpanel" aria-labelledby="tab-right-assistant">
+              <div class="panel-header compact">
+                <div>
+                  <div class="panel-kicker">Assistant</div>
+                  <h2>Single Chat Router</h2>
+                </div>
+                <button type="button" id="chat-help" class="ghost">Help</button>
+              </div>
+              <p class="assistant-note">One input routes requests automatically based on intent.</p>
+              <div id="chat-transcript" class="chat-transcript" aria-live="polite" aria-atomic="false">Router online. Ask anything.</div>
+              <form id="chat-form" class="chat-form">
+                <input id="upload-input" type="file" accept=".pdf,.zip,.png,.jpg,.jpeg,.webp,.gif" hidden>
+                <button type="button" id="upload-button" class="ghost" title="Upload PDF/Image/ZIP" aria-label="Upload PDF, image, or ZIP">📎</button>
+                <input id="chat-input" type="text" placeholder="Ask for feature, bug fix, review, architecture, security, e2e..." aria-label="Chat router message" autocomplete="off" required>
+                <button type="submit">Send</button>
+              </form>
+              <div id="upload-status" class="toolbar-breadcrumb">Upload ready: PDF, image, ZIP</div>
+              <div class="stream-header">
+                <h3>Live LLM Thoughts Stream</h3>
+                <button id="stop-chat-button" type="button" class="ghost stop-btn" style="display:none">⏹ Stop</button>
+              </div>
+              <pre id="llm-thoughts" class="panel-pre mini-pre" aria-live="polite" aria-atomic="false">Streaming thoughts/events will appear here...</pre>
+            </section>
+
+            <section id="right-webview" class="workspace-panel" data-panel-group="right" hidden role="tabpanel" aria-labelledby="tab-right-webview">
+              <div class="panel-header compact">
+                <div>
+                  <div class="panel-kicker">Preview</div>
+                  <h2>Webview</h2>
+                </div>
+              </div>
+              <div class="panel-search">
+                <input id="preview-url" type="text" value="http://127.0.0.1:4789" aria-label="Preview URL">
+                <button id="open-preview" type="button">Open</button>
+              </div>
+              <iframe id="preview-frame" class="preview-frame" title="Antigravity Preview" src="http://127.0.0.1:4789"></iframe>
+            </section>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="dock-shell">
+        <nav class="tab-strip" aria-label="Bottom dock tabs" role="tablist">
+          <button type="button" class="tab-button active" data-tab-group="dock" data-tab-target="dock-console" id="tab-dock-console" role="tab" aria-controls="dock-console" aria-selected="true">Console</button>
+          <button type="button" class="tab-button" data-tab-group="dock" data-tab-target="dock-command" id="tab-dock-command" role="tab" aria-controls="dock-command" aria-selected="false">Shell</button>
+          <button type="button" class="tab-button" data-tab-group="dock" data-tab-target="dock-logs" id="tab-dock-logs" role="tab" aria-controls="dock-logs" aria-selected="false">Logs</button>
+        </nav>
+
+        <div class="dock-panels">
+          <section id="dock-console" class="workspace-panel active" data-panel-group="dock" role="tabpanel" aria-labelledby="tab-dock-console">
+            <div class="dock-content">
+              <div id="console-log" class="console-log">Shell app ready.</div>
+            </div>
+          </section>
+
+          <section id="dock-command" class="workspace-panel" data-panel-group="dock" hidden role="tabpanel" aria-labelledby="tab-dock-command">
+            <div class="dock-content">
+              <form id="command-form" class="command-row">
+                <span class="command-prefix">$</span>
+                <input id="command-input" type="text" placeholder="Enter command..." aria-label="Command line input" autocomplete="off" required>
+                <button type="submit" id="command-run-button">Run</button>
+                <button type="button" id="stop-command-button" class="ghost stop-btn" style="display:none">⏹ Stop</button>
+              </form>
+              <pre id="command-output" class="panel-pre">Command output stream will appear here...</pre>
+            </div>
+          </section>
+
+          <section id="dock-logs" class="workspace-panel" data-panel-group="dock" hidden role="tabpanel" aria-labelledby="tab-dock-logs">
+            <div class="logs-grid">
+              <div class="log-card">
+                <div class="log-title">Shell</div>
+                <pre id="terminal-shell" class="panel-pre">Loading shell output...</pre>
+              </div>
+              <div class="log-card">
+                <div class="log-title">Proxy</div>
+                <pre id="terminal-proxy" class="panel-pre">Loading proxy output...</pre>
+              </div>
+              <div class="log-card">
+                <div class="log-title with-action">
+                  <span>Telegram Bot</span>
+                  <button id="refresh-terminal" type="button" class="ghost small-btn">Refresh</button>
+                </div>
+                <pre id="terminal-bot" class="panel-pre">Loading telegram bot output...</pre>
+              </div>
+            </div>
+          </section>
+        </div>
+      </footer>
+    </main>
+
+    <script>
+      const activateTabGroup = (group, targetId) => {
+        document.querySelectorAll(`[data-tab-group="${group}"]`).forEach(button => {
+          const active = button.dataset.tabTarget === targetId
+          button.classList.toggle('active', active)
+          if (button.getAttribute('role') === 'tab') {
+            button.setAttribute('aria-selected', active ? 'true' : 'false')
+            button.setAttribute('tabindex', active ? '0' : '-1')
+          }
+        })
+
+        document.querySelectorAll(`[data-panel-group="${group}"]`).forEach(panel => {
+          const active = panel.id === targetId
+          panel.hidden = !active
+          panel.classList.toggle('active', active)
+        })
+      }
+
+      const focusSiblingTab = (current, direction) => {
+        const group = current.dataset.tabGroup
+        const tabs = [...document.querySelectorAll(`[role="tab"][data-tab-group="${group}"]`)]
+        const currentIndex = tabs.indexOf(current)
+        if (currentIndex === -1) return
+        const nextIndex = (currentIndex + direction + tabs.length) % tabs.length
+        tabs[nextIndex].focus()
+        activateTabGroup(group, tabs[nextIndex].dataset.tabTarget)
+      }
+
+      document.addEventListener('click', event => {
+        const control = event.target.closest('[data-tab-group][data-tab-target]')
+        if (control) {
+          activateTabGroup(control.dataset.tabGroup, control.dataset.tabTarget)
+        }
+
+        const quickPrompt = event.target.closest('[data-chat-template]')
+        if (quickPrompt) {
+          const chatInput = document.querySelector('#chat-input')
+          const assistantTab = document.querySelector('[data-tab-group="right"][data-tab-target="right-assistant"]')
+          if (assistantTab) activateTabGroup('right', 'right-assistant')
+          if (chatInput) {
+            chatInput.value = quickPrompt.dataset.chatTemplate || ''
+            chatInput.focus()
+          }
+        }
+      })
+
+      document.addEventListener('keydown', event => {
+        const control = event.target.closest('[role="tab"][data-tab-group][data-tab-target]')
+        if (!control) return
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          focusSiblingTab(control, 1)
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          focusSiblingTab(control, -1)
+        }
+        if (event.key === 'Home') {
+          event.preventDefault()
+          const tabs = [...document.querySelectorAll(`[role="tab"][data-tab-group="${control.dataset.tabGroup}"]`)]
+          tabs[0]?.focus()
+          tabs[0] && activateTabGroup(control.dataset.tabGroup, tabs[0].dataset.tabTarget)
+        }
+        if (event.key === 'End') {
+          event.preventDefault()
+          const tabs = [...document.querySelectorAll(`[role="tab"][data-tab-group="${control.dataset.tabGroup}"]`)]
+          const last = tabs[tabs.length - 1]
+          last?.focus()
+          last && activateTabGroup(control.dataset.tabGroup, last.dataset.tabTarget)
+        }
+      })
+
+      document.querySelectorAll('[data-tab-group][data-tab-target].active').forEach(control => {
+        activateTabGroup(control.dataset.tabGroup, control.dataset.tabTarget)
+      })
+    </script>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

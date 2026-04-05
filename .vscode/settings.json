@@ -1,0 +1,29 @@
+{
+  "files.associations": {
+    "CLAUDE.md": "markdown"
+  },
+  "window.title": "Antigravity - ${activeEditorShort}${separator}${rootName}",
+  "workbench.startupEditor": "none",
+  "workbench.colorCustomizations": {
+    "titleBar.activeBackground": "#0f1720",
+    "titleBar.activeForeground": "#d7f7ff",
+    "activityBar.background": "#091117",
+    "activityBar.foreground": "#8ef0ff",
+    "activityBarBadge.background": "#00bcd4",
+    "statusBar.background": "#0b1a22",
+    "statusBar.foreground": "#d7f7ff"
+  },
+  "terminal.integrated.env.linux": {
+    "ANTIGRAVITY_ROOT": "${workspaceFolder}"
+  },
+  "terminal.integrated.cwd": "${workspaceFolder}",
+  "terminal.integrated.defaultProfile.linux": "bash",
+  "terminal.integrated.tabs.enabled": true,
+  "terminal.integrated.tabs.location": "left",
+  "task.autoDetect": "off",
+  "debug.openDebug": "openOnSessionStart",
+  "editor.fontFamily": "JetBrains Mono, Fira Code, monospace",
+  "files.exclude": {
+    "**/.env": true
+  }
+}

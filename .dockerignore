@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+.git/
+.env
+.npm/
+.pnpm-store/
+ProjectsFolder/
+brain/
+*.log
+.DS_Store

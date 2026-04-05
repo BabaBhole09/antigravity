@@ -1,0 +1,41 @@
+# 🌌 Antigravity Orchestration Suite: Docker Compose
+
+services:
+  antigravity:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: antigravity-console
+    network_mode: host
+    restart: unless-stopped
+    
+    # Environment handling
+    env_file:
+      - .env
+    environment:
+      - ANTIGRAVITY_PORT=4789
+      - ANTIGRAVITY_API_SERVER_PORT=4311
+      - ANTIGRAVITY_API_SERVER_AUTOSTART=1
+      - CHAT_ID=8579815527
+    
+    # Persistence
+    volumes:
+      - ./ProjectsFolder:/app/ProjectsFolder
+      - ./brain:/app/brain
+      - ./.env:/app/.env
+      - ./github-app.private-key.pem:/app/github-app.private-key.pem:ro
+      # Mount host log files so the container can read them
+      - /tmp/antigravity-shell.log:/tmp/antigravity-shell.log
+      - /tmp/ecc-proxy.log:/tmp/ecc-proxy.log
+      - /tmp/ecc-telegram-bot.log:/tmp/ecc-telegram-bot.log
+      
+    # Security/Capabilities
+    cap_add:
+      - NET_BIND_SERVICE
+      
+    # Health checks
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4789/api-server/api/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

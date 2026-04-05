@@ -1,0 +1,23 @@
+{
+  "name": "Antigravity",
+  "workspace": "/home/invinsible/code/antigravity/antigravity.code-workspace",
+  "extensions": [
+    "anthropic.claude-code",
+    "github.copilot-chat",
+    "ethansk.restore-terminals",
+    "nguyenngoclong.terminal-keeper",
+    "oven.bun-vscode",
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-playwright.playwright",
+    "biomejs.biome"
+  ],
+  "launchPresets": [
+    "Antigravity: Shell App",
+    "Antigravity: Startup Dashboard",
+    "Antigravity: Backend Report",
+    "Antigravity: Open VS Code Profile",
+    "Antigravity: Open Calculator Project",
+    "Antigravity: Coordination Audit"
+  ]
+}

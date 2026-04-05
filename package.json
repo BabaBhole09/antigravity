@@ -1,0 +1,26 @@
+{
+  "name": "antigravity",
+  "version": "1.0.0",
+  "description": "This folder is an isolated Antigravity workspace for local-first coding.",
+  "main": "index.js",
+  "scripts": {
+    "validate": "bash scripts/validate.sh",
+    "audit": "bash scripts/coordination-audit.sh",
+    "report": "bash scripts/report.sh",
+    "dashboard": "bash scripts/startup-dashboard.sh",
+    "claude": "bash scripts/claude.sh",
+    "eigent": "bash scripts/eigent.sh",
+    "calculator": "bash scripts/calculator.sh --open",
+    "open": "bash scripts/open-vscode.sh",
+    "profile:bootstrap": "bash scripts/profile-bootstrap.sh --apply",
+    "shell": "bash scripts/shell-app.sh --open",
+    "shell:serve": "node scripts/shell-server.mjs",
+    "smoke": "bash scripts/smoke.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.91"
+  }
+}

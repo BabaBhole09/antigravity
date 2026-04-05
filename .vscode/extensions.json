@@ -1,0 +1,13 @@
+{
+  "recommendations": [
+    "anthropic.claude-code",
+    "github.copilot-chat",
+    "ethansk.restore-terminals",
+    "nguyenngoclong.terminal-keeper",
+    "oven.bun-vscode",
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-playwright.playwright",
+    "biomejs.biome"
+  ]
+}

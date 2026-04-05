@@ -1,0 +1,48 @@
+.env
+.env.local
+.claude/projects/
+.claude/statsig/
+.claude/tmp/
+*.log
+.aider*
+
+# Claude client data (may contain tokens)
+.claude/.claude.json
+.claude/backups/
+
+# Replit-Clone artifacts (large build output)
+Replit-Clone/
+
+# Secrets and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+
+# Local runtime/session artifacts
+*.pid
+.antigravity-shell.pid
+.antigravity-uploads/
+
+# Dependency and build artifacts
+node_modules/
+dist/
+build/
+target/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Archives and generated bundles
+*.zip
+*.tar
+*.tar.gz
+
+# Editor/OS noise
+.DS_Store
+Thumbs.db

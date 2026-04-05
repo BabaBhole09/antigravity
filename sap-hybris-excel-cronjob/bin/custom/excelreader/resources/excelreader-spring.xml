@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans
+           http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <bean id="excelParsingService" class="com.hybris.excelreader.service.ExcelParsingService">
+    </bean>
+
+    <bean id="excelReadJobPerformable" class="com.hybris.excelreader.job.ExcelReadJobPerformable" parent="abstractJobPerformable">
+        <property name="mediaService" ref="mediaService"/>
+        <property name="productService" ref="productService"/>
+        <property name="catalogVersionService" ref="catalogVersionService"/>
+        <property name="excelParsingService" ref="excelParsingService"/>
+    </bean>
+</beans>
