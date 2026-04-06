@@ -882,13 +882,130 @@ function parseGeminiKeys() {
   return keys
 }
 
+function getClaudeProxyBaseUrl() {
+  const raw = String(
+    process.env.ANTIGRAVITY_CLAUDE_PROXY_URL ||
+    process.env.CLAUDE_PROXY_BASE_URL ||
+    process.env.ANTHROPIC_BASE_URL ||
+    'http://127.0.0.1:4001'
+  ).trim()
+  return raw.replace(/\/$/, '')
+}
+
+const backendHealthState = {
+  claudeCliPrimary: {
+    healthy: true,
+    checkedAt: 0,
+    error: null,
+  },
+  primaryOpenAICompatible: {
+    healthy: true,
+    checkedAt: 0,
+    error: null,
+  },
+}
+
+function isTruthyEnv(value, defaultValue = true) {
+  if (value == null || value === '') return defaultValue
+  const normalized = String(value).trim().toLowerCase()
+  return ['1', 'true', 'yes', 'y', 'on'].includes(normalized)
+}
+
+function parsePositiveIntEnv(value, fallback) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback
+  return Math.trunc(parsed)
+}
+
+function shouldDowngradePrimaryHealth(error) {
+  const message = String(error instanceof Error ? error.message : error || '').toLowerCase()
+  if (!message) return false
+  if (/econnrefused|etimedout|enotfound|eai_again|fetch failed|network|socket hang up|connection reset/.test(message)) {
+    return true
+  }
+  const httpMatch = message.match(/http\s+(\d{3})/i)
+  if (!httpMatch) return false
+  const status = Number(httpMatch[1])
+  return status >= 500
+}
+
+async function checkPrimaryOpenAICompatibleHealth() {
+  const ttlMs = parsePositiveIntEnv(process.env.ANTIGRAVITY_BACKEND_HEALTH_TTL_MS, 15000)
+  const now = Date.now()
+  const cached = backendHealthState.primaryOpenAICompatible
+  if (now - cached.checkedAt < ttlMs) {
+    return cached
+  }
+
+  const primaryBase = (process.env.EIGENT_OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '')
+  const healthUrl = `${primaryBase}/v1/models`
+  try {
+    const response = await fetch(healthUrl, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ollama-local' },
+      signal: AbortSignal.timeout(parsePositiveIntEnv(process.env.ANTIGRAVITY_BACKEND_HEALTH_TIMEOUT_MS, 1500)),
+    })
+    cached.healthy = response.ok
+    cached.error = cached.healthy ? null : `HTTP ${response.status}`
+  } catch (error) {
+    cached.healthy = false
+    cached.error = error instanceof Error ? error.message : String(error)
+  }
+  cached.checkedAt = now
+  return cached
+}
+
+async function checkClaudeCliPrimaryHealth() {
+  const ttlMs = parsePositiveIntEnv(process.env.ANTIGRAVITY_BACKEND_HEALTH_TTL_MS, 15000)
+  const timeoutMs = parsePositiveIntEnv(process.env.ANTIGRAVITY_BACKEND_HEALTH_TIMEOUT_MS, 1500)
+  const now = Date.now()
+  const cached = backendHealthState.claudeCliPrimary
+  if (now - cached.checkedAt < ttlMs) return cached
+
+  const baseUrl = getClaudeProxyBaseUrl()
+  let endpoint
+  try {
+    endpoint = new URL(baseUrl)
+  } catch {
+    cached.healthy = false
+    cached.error = `Invalid Claude proxy base URL: ${baseUrl}`
+    cached.checkedAt = Date.now()
+    return cached
+  }
+
+  const port = endpoint.port
+    ? Number(endpoint.port)
+    : endpoint.protocol === 'https:'
+      ? 443
+      : 80
+
+  cached.checkedAt = Date.now()
+  cached.healthy = await new Promise(resolve => {
+    const socket = net.connect(port, endpoint.hostname)
+    const done = (ok, error = null) => {
+      socket.destroy()
+      cached.healthy = ok
+      cached.error = ok ? null : error
+      resolve(ok)
+    }
+    socket.setTimeout(timeoutMs)
+    socket.on('connect', () => done(true))
+    socket.on('timeout', () => done(false, `timeout after ${timeoutMs}ms`))
+    socket.on('error', err => done(false, err instanceof Error ? err.message : String(err)))
+  })
+
+  return cached
+}
+
 async function tryOpenAICompatible(url, apiKey, payload) {
+  const timeoutMs = parsePositiveIntEnv(process.env.ANTIGRAVITY_FALLBACK_REQUEST_TIMEOUT_MS, 15000)
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
+    signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify(payload),
   })
   const text = await response.text()
@@ -920,11 +1037,15 @@ async function fallbackRoutedChat(route, userPrompt) {
     ],
   }
 
-  try {
-    const body = await tryOpenAICompatible(primaryUrl, primaryKey, payload)
-    const output = body?.choices?.[0]?.message?.content || ''
-    return { ok: true, output, backend: 'primary-openai-compatible' }
-  } catch (primaryErr) {
+  const plannerFastFailoverEnabled =
+    route.agent === 'planner' && isTruthyEnv(process.env.ANTIGRAVITY_PLANNER_FAST_FAILOVER, true)
+
+  let primaryPreflight = { healthy: true, checkedAt: Date.now(), error: null }
+  if (plannerFastFailoverEnabled) {
+    primaryPreflight = await checkPrimaryOpenAICompatibleHealth()
+  }
+
+  const tryGeminiFallback = async (primaryErr) => {
     const geminiEnabled = String(process.env.ECC_GEMINI_FALLBACK || '1').toLowerCase()
     if (!['1', 'true', 'yes', 'y'].includes(geminiEnabled)) {
       return { ok: false, output: '', backend: 'none', error: String(primaryErr) }
@@ -940,13 +1061,61 @@ async function fallbackRoutedChat(route, userPrompt) {
       try {
         const body = await tryOpenAICompatible(geminiUrl, key, geminiPayload)
         const output = (body?.choices?.[0]?.message?.content || '').trim()
-        return { ok: true, output, backend: 'gemini-fallback' }
+        return {
+          ok: true,
+          output,
+          backend: 'gemini-fallback',
+          reason:
+            plannerFastFailoverEnabled && !primaryPreflight.healthy
+              ? `planner preflight bypassed primary-openai-compatible (${primaryPreflight.error || 'unhealthy'})`
+              : undefined,
+        }
       } catch {
         continue
       }
     }
 
     return { ok: false, output: '', backend: 'none', error: String(primaryErr) }
+  }
+
+  if (plannerFastFailoverEnabled && !primaryPreflight.healthy) {
+    const geminiFirst = await tryGeminiFallback(
+      new Error(`Primary backend preflight failed: ${primaryPreflight.error || 'unhealthy'}`)
+    )
+    if (geminiFirst.ok) return geminiFirst
+    // Guarded primary attempt even after preflight failure to avoid false-negative hard bypass.
+    try {
+      const body = await tryOpenAICompatible(primaryUrl, primaryKey, payload)
+      const output = body?.choices?.[0]?.message?.content || ''
+      backendHealthState.primaryOpenAICompatible.healthy = true
+      backendHealthState.primaryOpenAICompatible.error = null
+      backendHealthState.primaryOpenAICompatible.checkedAt = Date.now()
+      return { ok: true, output, backend: 'primary-openai-compatible' }
+    } catch (primaryErrAfterPreflight) {
+      if (shouldDowngradePrimaryHealth(primaryErrAfterPreflight)) {
+        backendHealthState.primaryOpenAICompatible.healthy = false
+        backendHealthState.primaryOpenAICompatible.error =
+          primaryErrAfterPreflight instanceof Error ? primaryErrAfterPreflight.message : String(primaryErrAfterPreflight)
+        backendHealthState.primaryOpenAICompatible.checkedAt = Date.now()
+      }
+      return { ok: false, output: '', backend: 'none', error: String(primaryErrAfterPreflight) }
+    }
+  }
+
+  try {
+    const body = await tryOpenAICompatible(primaryUrl, primaryKey, payload)
+    const output = body?.choices?.[0]?.message?.content || ''
+    backendHealthState.primaryOpenAICompatible.healthy = true
+    backendHealthState.primaryOpenAICompatible.error = null
+    backendHealthState.primaryOpenAICompatible.checkedAt = Date.now()
+    return { ok: true, output, backend: 'primary-openai-compatible' }
+  } catch (primaryErr) {
+    if (shouldDowngradePrimaryHealth(primaryErr)) {
+      backendHealthState.primaryOpenAICompatible.healthy = false
+      backendHealthState.primaryOpenAICompatible.error = primaryErr instanceof Error ? primaryErr.message : String(primaryErr)
+      backendHealthState.primaryOpenAICompatible.checkedAt = Date.now()
+    }
+    return tryGeminiFallback(primaryErr)
   }
 }
 
@@ -964,52 +1133,82 @@ function runClaudeRouted(message) {
       return
     }
 
-    const finalPrompt = `${userPrompt}\n\n(IMPORTANT: Be extremely concise. STOP as soon as the answer is complete. Do not ramble. Use direct, efficient language.)`
-    const args = ['--print', '--bare', '--model', 'claude-3-5-sonnet-20241022', '--agent', route.agent, finalPrompt]
-    const env = {
-      ...process.env,
-      ANTHROPIC_BASE_URL: 'http://127.0.0.1:4002',
-      ANTHROPIC_API_KEY: 'ollama-local',
-      ANTHROPIC_MODEL: process.env.EIGENT_MODEL || 'qwen2.5-coder:7b',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC || '1',
-    }
-    const envOptions = {
-      cwd: activeWorkspace,
-      timeout: 600000,
-      maxBuffer: 20 * 1024 * 1024,
-      env,
-      shell: true
-    }
-    execFile('claude', args, envOptions, async (error, stdout, stderr) => {
-      const output = `${stdout}${stderr}`.trim()
-      if (error) {
-        const fallback = await fallbackRoutedChat(route, userPrompt)
-        if (fallback.ok) {
-          resolve({
-            ok: true,
-            agent: route.agent,
-            reason: `${route.reason}; execution fallback=${fallback.backend}`,
-            output: fallback.output,
-            error: null,
-          })
-          return
-        }
+    const plannerFastFailoverEnabled =
+      route.agent === 'planner' && isTruthyEnv(process.env.ANTIGRAVITY_PLANNER_FAST_FAILOVER, true)
+
+    const runPrimary = async () => {
+      const finalPrompt = `${userPrompt}\n\n(IMPORTANT: Be extremely concise. STOP as soon as the answer is complete. Do not ramble. Use direct, efficient language.)`
+      const args = ['--print', '--bare', '--model', 'claude-3-5-sonnet-20241022', '--agent', route.agent, finalPrompt]
+      const env = {
+        ...process.env,
+        ANTHROPIC_BASE_URL: getClaudeProxyBaseUrl(),
+        ANTHROPIC_API_KEY: 'ollama-local',
+        ANTHROPIC_MODEL: process.env.EIGENT_MODEL || 'qwen2.5-coder:7b',
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC || '1',
       }
-      resolve({
-        ok: !error,
-        agent: route.agent,
-        reason: route.reason,
-        output,
-        error: error ? error.message : null,
+      const envOptions = {
+        cwd: activeWorkspace,
+        timeout: 600000,
+        maxBuffer: 20 * 1024 * 1024,
+        env,
+        shell: true
+      }
+      execFile('claude', args, envOptions, async (error, stdout, stderr) => {
+        const output = `${stdout}${stderr}`.trim()
+        if (error) {
+          const fallback = await fallbackRoutedChat(route, userPrompt)
+          if (fallback.ok) {
+            resolve({
+              ok: true,
+              agent: route.agent,
+              reason: `${route.reason}; execution fallback=${fallback.backend}${fallback.reason ? ` (${fallback.reason})` : ''}`,
+              output: fallback.output,
+              error: null,
+            })
+            return
+          }
+        }
+        resolve({
+          ok: !error,
+          agent: route.agent,
+          reason: route.reason,
+          output,
+          error: error ? error.message : null,
+        })
       })
-    })
+    }
+
+    if (plannerFastFailoverEnabled) {
+      checkClaudeCliPrimaryHealth()
+        .then(async preflight => {
+          if (!preflight.healthy) {
+            const fallback = await fallbackRoutedChat(route, userPrompt)
+            if (fallback.ok) {
+              resolve({
+                ok: true,
+                agent: route.agent,
+                reason: `${route.reason}; preflight fallback=${fallback.backend}${fallback.reason ? ` (${fallback.reason})` : ''}`,
+                output: fallback.output,
+                error: null,
+              })
+              return
+            }
+          }
+          runPrimary()
+        })
+        .catch(() => runPrimary())
+      return
+    }
+    runPrimary()
   })
 }
 
 function streamAiderChat(response, route, message) {
   const localLlmBase = String(process.env.LOCAL_LLM_BASE_URL || '').trim()
   const localLlmV1 = localLlmBase ? `${localLlmBase.replace(/\/$/, '')}/v1` : ''
-  const openAiBase = String(process.env.AIDER_OPENAI_API_BASE || localLlmV1 || 'http://127.0.0.1:4002/v1')
+  const eigentBase = String(process.env.EIGENT_OLLAMA_URL || '').trim()
+  const eigentV1 = eigentBase ? `${eigentBase.replace(/\/$/, '')}/v1` : ''
+  const openAiBase = String(process.env.AIDER_OPENAI_API_BASE || localLlmV1 || eigentV1 || 'http://127.0.0.1:4001/v1')
   const env = {
     ...process.env,
     OPENAI_API_BASE: openAiBase,
@@ -1082,9 +1281,74 @@ function streamAiderChat(response, route, message) {
 }
 
 function streamChat(response, route, message, request) {
+  const plannerFastFailoverEnabled =
+    route.agent === 'planner' && isTruthyEnv(process.env.ANTIGRAVITY_PLANNER_FAST_FAILOVER, true)
+  const isStreamRequestActive = () => !request?.aborted && canWriteResponse(response)
+
+  if (plannerFastFailoverEnabled) {
+    checkClaudeCliPrimaryHealth()
+      .then(async preflight => {
+        if (!isStreamRequestActive()) return
+        if (!preflight.healthy) {
+          if (!isStreamRequestActive()) return
+          streamHeaders(response)
+          writeNdjson(response, { type: 'meta', agent: route.agent, reason: route.reason })
+          writeNdjson(response, {
+            type: 'status',
+            stage: 'preflight-failover',
+            agent: route.agent,
+            backend: 'health-check',
+            message: `Planner preflight marked primary unhealthy (${preflight.error || 'unhealthy'}); using fallback`,
+          })
+          const fallback = await fallbackRoutedChat(route, message)
+          if (fallback.ok) {
+            const text = fallback.output || ''
+            const parts = text.match(/.{1,240}/g) || [text]
+            for (const part of parts) {
+              if (!canWriteResponse(response)) break
+              writeNdjson(response, { type: 'fallback-chunk', text: part })
+            }
+            if (canWriteResponse(response)) {
+              writeNdjson(response, { type: 'done', code: 0, backend: fallback.backend })
+              response.end()
+            }
+            return
+          }
+          if (canWriteResponse(response)) {
+            writeNdjson(response, {
+              type: 'status',
+              stage: 'fallback-failed-primary-attempt',
+              agent: route.agent,
+              backend: 'none',
+              message: 'Fallback backend did not produce a response; attempting primary stream anyway',
+              error: fallback.error || null,
+            })
+          }
+          if (!isStreamRequestActive()) return
+          streamChatPrimary(response, route, message, request, { skipPrelude: true })
+          return
+        }
+        if (!isStreamRequestActive()) return
+        streamChatPrimary(response, route, message, request)
+      })
+      .catch(() => {
+        if (!isStreamRequestActive()) return
+        streamChatPrimary(response, route, message, request)
+      })
+    return
+  }
+
+  streamChatPrimary(response, route, message, request)
+}
+
+function streamChatPrimary(response, route, message, request, options = {}) {
+  const skipPrelude = options.skipPrelude === true
+  const plannerFastFailoverEnabled =
+    route.agent === 'planner' && isTruthyEnv(process.env.ANTIGRAVITY_PLANNER_FAST_FAILOVER, true)
+
   const env = {
     ...process.env,
-    ANTHROPIC_BASE_URL: 'http://127.0.0.1:4002',
+    ANTHROPIC_BASE_URL: getClaudeProxyBaseUrl(),
     ANTHROPIC_API_KEY: 'ollama-local',
     ANTHROPIC_MODEL: process.env.EIGENT_MODEL || 'qwen2.5-coder:7b',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC || '1',
@@ -1104,15 +1368,17 @@ function streamChat(response, route, message, request) {
     `${message}\n\n(IMPORTANT: Be concise. Stream only relevant information. STOP immediately after the task is done.)`,
   ]
 
-  streamHeaders(response)
-  writeNdjson(response, { type: 'meta', agent: route.agent, reason: route.reason })
-  writeNdjson(response, {
-    type: 'status',
-    stage: 'assigned',
-    agent: route.agent,
-    backend: 'claude-cli',
-    message: `Assigned to ${route.agent}`,
-  })
+  if (!skipPrelude) {
+    streamHeaders(response)
+    writeNdjson(response, { type: 'meta', agent: route.agent, reason: route.reason })
+    writeNdjson(response, {
+      type: 'status',
+      stage: 'assigned',
+      agent: route.agent,
+      backend: 'claude-cli',
+      message: `Assigned to ${route.agent}`,
+    })
+  }
 
   const child = spawn('claude', args, {
     cwd: activeWorkspace,
@@ -1123,65 +1389,52 @@ function streamChat(response, route, message, request) {
 
   let aborted = false
   let settled = false
+  let retryFailoverPending = false
+  let deferredPrimaryCloseCode = null
+  const bufferedPrimaryEvents = []
+  const maxBufferedPrimaryEvents = parsePositiveIntEnv(process.env.ANTIGRAVITY_PRIMARY_BUFFER_MAX_EVENTS, 200)
+  let primaryBufferOverflowed = false
 
-  const cancelStream = () => {
-    if (aborted || settled) return
-    aborted = true
-    if (!child.killed) child.kill('SIGTERM')
+  const writePrimaryEvent = payload => {
+    if (settled || aborted || !canWriteResponse(response)) return
+    if (retryFailoverPending) {
+      if (bufferedPrimaryEvents.length >= maxBufferedPrimaryEvents) {
+        if (!primaryBufferOverflowed) {
+          primaryBufferOverflowed = true
+          while (bufferedPrimaryEvents.length >= Math.max(1, maxBufferedPrimaryEvents - 1)) {
+            bufferedPrimaryEvents.shift()
+          }
+          bufferedPrimaryEvents.push({
+            type: 'status',
+            stage: 'primary-buffer-overflow',
+            agent: route.agent,
+            backend: 'claude-cli',
+            message: 'Primary stream buffering limit reached while fallback was in progress; older primary events were dropped.',
+          })
+        }
+        while (bufferedPrimaryEvents.length >= maxBufferedPrimaryEvents) {
+          bufferedPrimaryEvents.shift()
+        }
+      }
+      bufferedPrimaryEvents.push(payload)
+      return
+    }
+    writeNdjson(response, payload)
   }
 
-  request?.on('aborted', cancelStream)
-  response.on('close', cancelStream)
-
-  let buffer = ''
-  child.stdout.on('data', chunk => {
-    buffer += chunk.toString('utf8')
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() || ''
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed) continue
-      if (!canWriteResponse(response)) return
-      try {
-        const parsed = JSON.parse(trimmed)
-        const extracted = extractTextContent(parsed?.content || parsed?.delta || parsed?.message?.content || parsed?.text || '')
-        if (parsed?.subtype === 'init') {
-          writeNdjson(response, {
-            type: 'status',
-            stage: 'session-init',
-            agent: route.agent,
-            backend: 'claude-cli',
-            message: `Claude session initialized${parsed?.model ? ` (${parsed.model})` : ''}`,
-          })
-        }
-        if (parsed?.subtype === 'api_retry') {
-          writeNdjson(response, {
-            type: 'status',
-            stage: 'retry',
-            agent: route.agent,
-            backend: 'claude-cli',
-            message: `Retry ${parsed?.attempt || '?'} of ${parsed?.max_retries || '?'}`,
-            error: parsed?.error || null,
-          })
-        }
-        writeNdjson(response, {
-          type: 'llm-event',
-          event: parsed?.type || 'stream',
-          text: extracted,
-          raw: parsed,
-        })
-      } catch {
-        writeNdjson(response, { type: 'llm-text', text: trimmed })
-      }
+  const flushBufferedPrimaryEvents = () => {
+    if (settled || aborted || !canWriteResponse(response)) {
+      bufferedPrimaryEvents.length = 0
+      return
     }
-  })
+    while (bufferedPrimaryEvents.length > 0) {
+      writeNdjson(response, bufferedPrimaryEvents.shift())
+    }
+    primaryBufferOverflowed = false
+  }
 
-  child.stderr.on('data', chunk => {
-    if (!canWriteResponse(response)) return
-    writeNdjson(response, { type: 'stderr', text: chunk.toString('utf8') })
-  })
-
-  child.on('close', async code => {
+  const handlePrimaryClose = async code => {
+    if (settled) return
     if (aborted || !canWriteResponse(response)) {
       if (canWriteResponse(response)) {
         settled = true
@@ -1206,7 +1459,7 @@ function streamChat(response, route, message, request) {
           stage: 'fallback-succeeded',
           agent: route.agent,
           backend: fallback.backend,
-          message: `Fallback response from ${fallback.backend}`,
+          message: `Fallback response from ${fallback.backend}${fallback.reason ? ` (${fallback.reason})` : ''}`,
         })
         const parts = text.match(/.{1,240}/g) || [text]
         for (const part of parts) {
@@ -1238,6 +1491,140 @@ function streamChat(response, route, message, request) {
       writeNdjson(response, { type: 'done', code, backend: code === 0 ? 'claude-cli' : 'none' })
       response.end()
     }
+  }
+
+  const triggerImmediateRetryFailover = retryEvent => {
+    if (retryFailoverPending || settled || aborted || !canWriteResponse(response)) return
+    retryFailoverPending = true
+
+    writeNdjson(response, {
+      type: 'status',
+      stage: 'retry-failover',
+      agent: route.agent,
+      backend: 'claude-cli',
+      message: `Planner detected upstream ${retryEvent?.error_status || '5xx'} retry signal; attempting fallback before terminating primary`,
+      error: retryEvent?.error || null,
+    })
+
+    void (async () => {
+      const fallback = await fallbackRoutedChat(route, message)
+      if (fallback.ok && canWriteResponse(response) && !aborted) {
+        if (!child.killed) child.kill('SIGTERM')
+        const text = fallback.output || ''
+        writeNdjson(response, {
+          type: 'status',
+          stage: 'fallback-succeeded',
+          agent: route.agent,
+          backend: fallback.backend,
+          message: `Fallback response from ${fallback.backend}${fallback.reason ? ` (${fallback.reason})` : ''}`,
+        })
+        const parts = text.match(/.{1,240}/g) || [text]
+        for (const part of parts) {
+          if (!canWriteResponse(response) || aborted) break
+          writeNdjson(response, { type: 'fallback-chunk', text: part })
+        }
+        if (canWriteResponse(response) && !aborted) {
+          settled = true
+          writeNdjson(response, { type: 'done', code: 0, backend: fallback.backend })
+          response.end()
+        }
+        return
+      }
+
+      if (canWriteResponse(response) && !aborted) {
+        retryFailoverPending = false
+        flushBufferedPrimaryEvents()
+        writeNdjson(response, {
+          type: 'status',
+          stage: 'retry-failover-resume-primary',
+          agent: route.agent,
+          backend: 'claude-cli',
+          message: 'Immediate fallback backend did not produce a response; resuming primary stream',
+          error: fallback.error || null,
+        })
+        if (deferredPrimaryCloseCode !== null) {
+          const closeCode = deferredPrimaryCloseCode
+          deferredPrimaryCloseCode = null
+          void handlePrimaryClose(closeCode)
+        }
+      }
+    })()
+  }
+
+  const cancelStream = () => {
+    if (aborted || settled) return
+    aborted = true
+    if (!child.killed) child.kill('SIGTERM')
+  }
+
+  request?.on('aborted', cancelStream)
+  response.on('close', cancelStream)
+
+  let buffer = ''
+  child.stdout.on('data', chunk => {
+    if (settled) return
+    buffer += chunk.toString('utf8')
+    const lines = buffer.split(/\r?\n/)
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      if (settled) break
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      if (!canWriteResponse(response)) return
+      try {
+        const parsed = JSON.parse(trimmed)
+        const extracted = extractTextContent(parsed?.content || parsed?.delta || parsed?.message?.content || parsed?.text || '')
+        if (parsed?.subtype === 'init') {
+          writePrimaryEvent({
+            type: 'status',
+            stage: 'session-init',
+            agent: route.agent,
+            backend: 'claude-cli',
+            message: `Claude session initialized${parsed?.model ? ` (${parsed.model})` : ''}`,
+          })
+        }
+        if (parsed?.subtype === 'api_retry') {
+          const errorStatus = Number(parsed?.error_status || 0)
+          if (plannerFastFailoverEnabled && Number.isFinite(errorStatus) && errorStatus >= 500) {
+            if (!retryFailoverPending) {
+              triggerImmediateRetryFailover(parsed)
+              continue
+            }
+          }
+          writePrimaryEvent({
+            type: 'status',
+            stage: 'retry',
+            agent: route.agent,
+            backend: 'claude-cli',
+            message: `Retry ${parsed?.attempt || '?'} of ${parsed?.max_retries || '?'}`,
+            error: parsed?.error || null,
+          })
+        }
+        writePrimaryEvent({
+          type: 'llm-event',
+          event: parsed?.type || 'stream',
+          text: extracted,
+          raw: parsed,
+        })
+      } catch {
+        writePrimaryEvent({ type: 'llm-text', text: trimmed })
+      }
+    }
+  })
+
+  child.stderr.on('data', chunk => {
+    if (settled) return
+    if (!canWriteResponse(response)) return
+    writePrimaryEvent({ type: 'stderr', text: chunk.toString('utf8') })
+  })
+
+  child.on('close', async code => {
+    if (settled) return
+    if (retryFailoverPending) {
+      deferredPrimaryCloseCode = code
+      return
+    }
+    await handlePrimaryClose(code)
   })
 }
 
